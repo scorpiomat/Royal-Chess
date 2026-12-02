@@ -20,6 +20,9 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     bp: "♟",
   };
 
+  const $ = (id) => document.getElementById(id);
+  const difficulty = $("difficulty");
+
   let selected = null;
   let legal = [];
   let flipped = false;
@@ -31,49 +34,53 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
   let engineReady = false;
   let engineFailed = false;
   let engineBusy = false;
+  let pendingComputerMove = false;
   let gameToken = 0;
 
-  const $ = (id) => document.getElementById(id);
+  // =====================================
+  // STOCKFISH 19 LITE SINGLE
+  // MENGGUNAKAN FILE LOKAL
+  // =====================================
 
-  // STOCKFISH 19 LITE SINGLE-THREADED
   function initEngine() {
     try {
-      const base = "https://cdn.jsdelivr.net/npm/stockfish@19.0.1/bin/";
-
-      const workerCode = `
-        self.Module = {
-          locateFile: function(path) {
-            return ${JSON.stringify(base)} + path;
-          }
-        };
-
-        importScripts(
-          ${JSON.stringify(base + "stockfish-19-lite-single.js")}
-        );
-      `;
-
-      const blob = new Blob([workerCode], {
-        type: "application/javascript",
-      });
-
-      const workerURL = URL.createObjectURL(blob);
-      engine = new Worker(workerURL);
+      engine = new Worker(
+        new URL(
+          "./stockfish/stockfish-19-lite-single.js",
+          import.meta.url
+        )
+      );
 
       engine.onmessage = (event) => {
         const line = String(event.data || "");
 
+        // Stockfish siap menerima perintah UCI
         if (line === "uciok") {
           engine.postMessage("isready");
           return;
         }
 
+        // Stockfish selesai melakukan inisialisasi
         if (line === "readyok") {
           engineReady = true;
           engineFailed = false;
+
           updatePanels();
+
+          // Jika pemain sudah bergerak saat mesin dimuat,
+          // komputer langsung mulai berpikir.
+          if (
+            pendingComputerMove &&
+            mode === "cpu" &&
+            game.turn() === "b"
+          ) {
+            computerMove();
+          }
+
           return;
         }
 
+        // Menerima hasil langkah terbaik dari Stockfish
         if (line.startsWith("bestmove")) {
           const parts = line.trim().split(/\s+/);
           const bestMove = parts[1];
@@ -99,6 +106,7 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
 
             if (result) {
               history.push(result);
+
               lastMove = {
                 from: result.from,
                 to: result.to,
@@ -107,12 +115,19 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
               thinking = false;
 
               sound(
-                result.captured ? "capture" : game.isCheck() ? "check" : "move",
+                result.captured
+                  ? "capture"
+                  : game.isCheck()
+                    ? "check"
+                    : "move"
               );
 
               render();
 
-              if (game.isGameOver()) finish();
+              if (game.isGameOver()) {
+                finish();
+              }
+
               return;
             }
           }
@@ -124,27 +139,45 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
 
       engine.onerror = (error) => {
         console.error("Stockfish error:", error);
+
         engineFailed = true;
         engineReady = false;
         engineBusy = false;
+        pendingComputerMove = false;
         thinking = false;
+
         updatePanels();
       };
 
       engine.postMessage("uci");
+
     } catch (error) {
       console.error("Gagal memuat Stockfish:", error);
+
       engineFailed = true;
       updatePanels();
     }
   }
 
-  function getDepth() {
-    const level = $("difficulty").value;
+  // =====================================
+  // TINGKAT KESULITAN KOMPUTER
+  // =====================================
 
-    if (level === "easy") return 7;
-    if (level === "normal") return 12;
-    if (level === "hard") return 17;
+  function getDepth() {
+    const level = difficulty.value;
+
+    const levels = {
+      beginner: 5,
+      intermediate: 8,
+      advanced: 11,
+      expert: 14,
+      master: 17,
+      grandmaster: 20,
+    };
+
+    if (Object.prototype.hasOwnProperty.call(levels, level)) {
+      return levels[level];
+    }
 
     const numericLevel = Number(level);
 
@@ -155,11 +188,17 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     return 12;
   }
 
+  // =====================================
+  // EFEK SUARA
+  // =====================================
+
   function sound(type) {
     if ($("sound").value === "off") return;
 
     try {
-      const c = new (window.AudioContext || window.webkitAudioContext)();
+      const c = new (
+        window.AudioContext || window.webkitAudioContext
+      )();
 
       const o = c.createOscillator();
       const g = c.createGain();
@@ -180,58 +219,95 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
       o.type = type === "capture" ? "triangle" : "sine";
 
       g.gain.setValueAtTime(0.0001, c.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.12, c.currentTime + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.22);
+
+      g.gain.exponentialRampToValueAtTime(
+        0.12,
+        c.currentTime + 0.015
+      );
+
+      g.gain.exponentialRampToValueAtTime(
+        0.0001,
+        c.currentTime + 0.22
+      );
 
       o.start();
       o.stop(c.currentTime + 0.23);
 
       setTimeout(() => c.close(), 400);
+
     } catch (error) {}
   }
+
+  // =====================================
+  // NAMA KOTAK CATUR
+  // =====================================
 
   function squareName(r, c) {
     return files[c] + (8 - r);
   }
 
+  // =====================================
+  // RENDER PAPAN CATUR
+  // =====================================
+
   function render() {
     board.innerHTML = "";
 
-    const rows = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+    const rows = flipped
+      ? [7, 6, 5, 4, 3, 2, 1, 0]
+      : [0, 1, 2, 3, 4, 5, 6, 7];
 
-    const cols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+    const cols = flipped
+      ? [7, 6, 5, 4, 3, 2, 1, 0]
+      : [0, 1, 2, 3, 4, 5, 6, 7];
 
-    const checkSq = game.isCheck() ? findKing(game.turn()) : null;
+    const checkSq = game.isCheck()
+      ? findKing(game.turn())
+      : null;
 
     rows.forEach((r, ri) => {
       cols.forEach((c, ci) => {
         const sq = squareName(r, c);
         const pieceData = game.get(sq);
+
         const el = document.createElement("div");
 
-        el.className = "square " + ((r + c) % 2 === 0 ? "light" : "dark");
+        el.className =
+          "square " +
+          ((r + c) % 2 === 0 ? "light" : "dark");
 
         el.dataset.square = sq;
 
-        if (selected === sq) el.classList.add("selected");
+        if (selected === sq) {
+          el.classList.add("selected");
+        }
 
-        if (lastMove && (lastMove.from === sq || lastMove.to === sq)) {
+        if (
+          lastMove &&
+          (lastMove.from === sq || lastMove.to === sq)
+        ) {
           el.classList.add("last");
         }
 
-        if (checkSq === sq) el.classList.add("check");
+        if (checkSq === sq) {
+          el.classList.add("check");
+        }
 
         if (ci === 0) {
           const rank = document.createElement("span");
+
           rank.className = "coord rank";
           rank.textContent = 8 - r;
+
           el.append(rank);
         }
 
         if (ri === 7) {
           const file = document.createElement("span");
+
           file.className = "coord file";
           file.textContent = files[c];
+
           el.append(file);
         }
 
@@ -239,9 +315,11 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
           const piece = document.createElement("span");
 
           piece.className =
-            "piece " + (pieceData.color === "w" ? "white" : "black");
+            "piece " +
+            (pieceData.color === "w" ? "white" : "black");
 
-          piece.textContent = symbols[pieceData.color + pieceData.type];
+          piece.textContent =
+            symbols[pieceData.color + pieceData.type];
 
           el.append(piece);
         }
@@ -249,12 +327,15 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
         if (legal.some((move) => move.to === sq)) {
           const mark = document.createElement("span");
 
-          mark.className = pieceData ? "capture-ring" : "dot";
+          mark.className = pieceData
+            ? "capture-ring"
+            : "dot";
 
           el.append(mark);
         }
 
         el.addEventListener("click", () => onSquare(sq));
+
         board.append(el);
       });
     });
@@ -262,13 +343,21 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     updatePanels();
   }
 
+  // =====================================
+  // MENCARI POSISI RAJA
+  // =====================================
+
   function findKing(color) {
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         const sq = squareName(r, c);
         const piece = game.get(sq);
 
-        if (piece && piece.type === "k" && piece.color === color) {
+        if (
+          piece &&
+          piece.type === "k" &&
+          piece.color === color
+        ) {
           return sq;
         }
       }
@@ -277,23 +366,32 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     return null;
   }
 
+  // =====================================
+  // KLIK BIDAK DAN KOTAK
+  // =====================================
+
   function onSquare(sq) {
     if (
       game.isGameOver() ||
       thinking ||
       (mode === "cpu" && game.turn() === "b")
-    )
+    ) {
       return;
+    }
 
     const piece = game.get(sq);
 
-    if (selected && legal.some((move) => move.to === sq)) {
+    if (
+      selected &&
+      legal.some((move) => move.to === sq)
+    ) {
       makeMove(selected, sq);
       return;
     }
 
     if (piece && piece.color === game.turn()) {
       selected = sq;
+
       legal = game.moves({
         square: sq,
         verbose: true,
@@ -305,22 +403,34 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
 
     selected = null;
     legal = [];
+
     render();
   }
 
+  // =====================================
+  // PEMAIN MELAKUKAN LANGKAH
+  // =====================================
+
   function makeMove(from, to) {
     let promotion = "q";
+
     const piece = game.get(from);
 
-    if (piece && piece.type === "p" && (to[1] === "8" || to[1] === "1")) {
+    if (
+      piece &&
+      piece.type === "p" &&
+      (to[1] === "8" || to[1] === "1")
+    ) {
       const answer = prompt(
         "Promosi pion: q (menteri), r (benteng), b (gajah), n (kuda).",
-        "q",
+        "q"
       );
 
       const choice = (answer || "q").toLowerCase();
 
-      promotion = ["q", "r", "b", "n"].includes(choice) ? choice : "q";
+      promotion = ["q", "r", "b", "n"].includes(choice)
+        ? choice
+        : "q";
     }
 
     const before = game.get(to);
@@ -336,10 +446,17 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     history.push(move);
 
     lastMove = { from, to };
+
     selected = null;
     legal = [];
 
-    sound(before ? "capture" : game.isCheck() ? "check" : "move");
+    sound(
+      before
+        ? "capture"
+        : game.isCheck()
+          ? "check"
+          : "move"
+    );
 
     render();
 
@@ -353,27 +470,39 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     }
   }
 
-  // STOCKFISH THINKING
+  // =====================================
+  // STOCKFISH BERPIKIR
+  // =====================================
+
   function computerMove() {
     if (
       game.isGameOver() ||
       mode !== "cpu" ||
-      game.turn() !== "b" ||
-      engineBusy
-    )
+      game.turn() !== "b"
+    ) {
       return;
+    }
+
+    if (engineBusy) return;
 
     if (engineFailed || !engine) {
       $("statusText").textContent =
-        "Stockfish gagal dimuat. Periksa koneksi internet.";
+        "Stockfish gagal dimuat. Periksa file mesin catur.";
+
       return;
     }
 
+    // Tunggu mesin selesai dimuat
     if (!engineReady) {
+      pendingComputerMove = true;
+
       $("statusText").textContent =
         "Stockfish sedang dimuat. Tunggu sebentar...";
+
       return;
     }
+
+    pendingComputerMove = false;
 
     thinking = true;
     engineBusy = true;
@@ -388,6 +517,10 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     engine.postMessage("go depth " + depth);
   }
 
+  // =====================================
+  // UPDATE PANEL INFORMASI
+  // =====================================
+
   function updatePanels() {
     const turn = game.turn();
     const check = game.isCheck();
@@ -401,7 +534,7 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
       message = "Lihat hasil pertandingan.";
     } else if (engineFailed) {
       title = "Mesin catur bermasalah";
-      message = "Periksa koneksi internet lalu muat ulang.";
+      message = "Periksa file Stockfish dan muat ulang.";
     } else if (!engineReady) {
       title = "Memuat Stockfish";
       message = "Menyiapkan mesin catur...";
@@ -412,24 +545,35 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
       title = "SKAK!";
       message = "Raja sedang diserang.";
     } else {
-      title = turn === "w" ? "Giliran Putih" : "Giliran Hitam";
+      title = turn === "w"
+        ? "Giliran Putih"
+        : "Giliran Hitam";
     }
 
     $("statusTitle").textContent = title;
     $("statusText").textContent = message;
 
-    $("topTurn").textContent = turn === "w" ? "TO MOVE" : "WAITING";
+    $("topTurn").textContent =
+      turn === "w" ? "TO MOVE" : "WAITING";
 
-    $("bottomTurn").textContent = turn === "b" ? "TO MOVE" : "WAITING";
+    $("bottomTurn").textContent =
+      turn === "b" ? "TO MOVE" : "WAITING";
 
-    $("topName").textContent = mode === "cpu" ? "Kamu (Putih)" : "Pemain Putih";
+    $("topName").textContent =
+      mode === "cpu"
+        ? "Kamu (Putih)"
+        : "Pemain Putih";
 
     $("bottomName").textContent =
-      mode === "cpu" ? "Stockfish (Hitam)" : "Pemain Hitam";
+      mode === "cpu"
+        ? "Stockfish (Hitam)"
+        : "Pemain Hitam";
 
-    $("undo").disabled = history.length === 0 || thinking;
+    $("undo").disabled =
+      history.length === 0 || thinking;
 
     const moves = game.history();
+
     let output = "";
 
     for (let i = 0; i < moves.length; i += 2) {
@@ -451,6 +595,10 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     $("moves").scrollTop = $("moves").scrollHeight;
   }
 
+  // =====================================
+  // HASIL PERTANDINGAN
+  // =====================================
+
   function finish() {
     let title;
     let text;
@@ -459,11 +607,14 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     if (game.isCheckmate()) {
       title = "CHECKMATE";
 
-      const winner = game.turn() === "w" ? "Hitam" : "Putih";
+      const winner =
+        game.turn() === "w" ? "Hitam" : "Putih";
 
       text =
         winner +
-        (mode === "cpu" && winner === "Hitam" ? " (Stockfish)" : "") +
+        (mode === "cpu" && winner === "Hitam"
+          ? " (Stockfish)"
+          : "") +
         " memenangkan pertandingan!";
 
       icon = winner === "Putih" ? "♔" : "♚";
@@ -473,37 +624,58 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
       if (mode === "cpu" && winner === "Putih") {
         confetti();
       }
+
     } else {
       title = "PERTANDINGAN SERI";
-      text = "Tidak ada pemenang kali ini. Mainkan kembali!";
+      text =
+        "Tidak ada pemenang kali ini. Mainkan kembali!";
+
       icon = "½";
+
       sound("move");
     }
 
     $("resultTitle").textContent = title;
     $("resultText").textContent = text;
     $("resultIcon").textContent = icon;
+
     $("overlay").classList.add("show");
   }
+
+  // =====================================
+  // EFEK KEMENANGAN
+  // =====================================
 
   function confetti() {
     for (let i = 0; i < 85; i++) {
       const el = document.createElement("i");
 
       el.className = "confetti";
+
       el.style.left = Math.random() * 100 + "vw";
 
-      el.style.background = ["#e7c878", "#f7efe0", "#80a68d", "#c96b50"][i % 4];
+      el.style.background = [
+        "#e7c878",
+        "#f7efe0",
+        "#80a68d",
+        "#c96b50",
+      ][i % 4];
 
-      el.style.animationDelay = Math.random() * 0.8 + "s";
+      el.style.animationDelay =
+        Math.random() * 0.8 + "s";
 
-      el.style.transform = `rotate(${Math.random() * 360}deg)`;
+      el.style.transform =
+        `rotate(${Math.random() * 360}deg)`;
 
       document.body.append(el);
 
       setTimeout(() => el.remove(), 4300);
     }
   }
+
+  // =====================================
+  // RESET / GAME BARU
+  // =====================================
 
   function reset() {
     gameToken++;
@@ -514,8 +686,10 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     legal = [];
     lastMove = null;
     history = [];
+
     thinking = false;
     engineBusy = false;
+    pendingComputerMove = false;
 
     if (engine && engineReady) {
       engine.postMessage("stop");
@@ -526,8 +700,16 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     render();
   }
 
+  // =====================================
+  // TOMBOL GAME BARU
+  // =====================================
+
   $("restart").onclick = reset;
   $("playAgain").onclick = reset;
+
+  // =====================================
+  // TOMBOL UNDO
+  // =====================================
 
   $("undo").onclick = () => {
     if (!history.length || thinking) return;
@@ -540,11 +722,16 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
 
     engineBusy = false;
     thinking = false;
+    pendingComputerMove = false;
 
     game.undo();
     history.pop();
 
-    if (mode === "cpu" && game.turn() === "b" && history.length) {
+    if (
+      mode === "cpu" &&
+      game.turn() === "b" &&
+      history.length
+    ) {
       game.undo();
       history.pop();
     }
@@ -569,10 +756,18 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     render();
   };
 
+  // =====================================
+  // PUTAR PAPAN CATUR
+  // =====================================
+
   $("flip").onclick = () => {
     flipped = !flipped;
     render();
   };
+
+  // =====================================
+  // MODE VS KOMPUTER
+  // =====================================
 
   $("vsCpu").onclick = () => {
     mode = "cpu";
@@ -583,6 +778,10 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     reset();
   };
 
+  // =====================================
+  // MODE DUA PEMAIN
+  // =====================================
+
   $("vsHuman").onclick = () => {
     mode = "human";
 
@@ -592,10 +791,19 @@ import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
     reset();
   };
 
-  $("difficulty").addEventListener("change", () => {
+  // =====================================
+  // PILIH TINGKAT KESULITAN
+  // =====================================
+
+  difficulty.addEventListener("change", () => {
     updatePanels();
   });
 
+  // =====================================
+  // MULAI PERMAINAN
+  // =====================================
+
   render();
   initEngine();
+
 })();
