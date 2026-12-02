@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ROYAL CHESS — 3D Arena</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">ROYAL CHESS<small>THE 3D GRAND ARENA</small></div>
+      <div class="top-pill">♜ &nbsp; CLASSIC CHESS EXPERIENCE</div>
+    </header>
+
+    <main>
+      <section class="game-area">
+        <div class="intro">
+          <h1>THE ROYAL BATTLE</h1>
+          <p>STRATEGY · PRECISION · VICTORY</p>
+        </div>
+        <div class="playerbar">
+          <div class="player">
+            <div class="avatar">♔</div>
+            <div>
+              <div class="pname" id="topName">Pemain Putih</div>
+              <div class="psub">White pieces</div>
+            </div>
+          </div>
+          <div class="turntag" id="topTurn">YOUR TURN</div>
+        </div>
+        <div class="board-wrap">
+          <div class="board" id="board" aria-label="Papan catur"></div>
+        </div>
+        <div class="playerbar" style="margin-top: 12px; margin-bottom: 0">
+          <div class="player black">
+            <div class="avatar">♚</div>
+            <div>
+              <div class="pname" id="bottomName">Komputer</div>
+              <div class="psub">Black pieces</div>
+            </div>
+          </div>
+          <div class="turntag" id="bottomTurn">WAITING</div>
+        </div>
+        <div class="controls">
+          <button class="btn" id="undo">↶ UNDO</button
+          ><button class="btn" id="flip">⇅ PUTAR PAPAN</button
+          ><button class="btn primary" id="restart">⟳ GAME BARU</button>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <h3 class="panel-title">GAME CONTROL</h3>
+        <div class="status">
+          <strong id="statusTitle">Putih melangkah</strong
+          ><span id="statusText"
+            >Pilih bidak, lalu pilih kotak tujuan yang disorot.</span
+          >
+        </div>
+        <div class="mode">
+          <button class="btn active" id="vsCpu">VS KOMPUTER</button
+          ><button class="btn" id="vsHuman">2 PEMAIN</button>
+        </div>
+        <h3 class="panel-title">MOVE HISTORY</h3>
+        <div class="moves" id="moves">
+          <div style="color: #7f9186; font-size: 11px; padding: 8px">
+            Belum ada langkah.
+          </div>
+        </div>
+        <div class="settings">
+          <label for="difficulty">Kekuatan komputer</label
+          ><select id="difficulty">
+            <option value="easy">Santai</option>
+            <option value="normal" selected>Menengah</option>
+            <option value="hard">Agresif</option>
+          </select>
+        </div>
+        <div class="settings">
+          <span>Efek suara</span
+          ><select id="sound">
+            <option value="on">Aktif</option>
+            <option value="off">Mati</option>
+          </select>
+        </div>
+        <p class="hint">
+          Tips: lingkaran kecil menandakan langkah legal. Lingkaran merah
+          menandakan bidak lawan bisa dimakan. Rokade, en passant, promosi pion,
+          skak, dan skakmat mengikuti aturan catur.
+        </p>
+      </aside>
+    </main>
+
+    <div class="overlay" id="overlay">
+      <div class="result-card">
+        <div class="result-icon" id="resultIcon">♛</div>
+        <h2 id="resultTitle">CHECKMATE</h2>
+        <p id="resultText">Permainan selesai.</p>
+        <button class="btn primary" id="playAgain">MAIN LAGI</button>
+      </div>
+    </div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
